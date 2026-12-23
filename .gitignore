@@ -1,0 +1,17 @@
+# Dataset (LOL-v2 is large and stored locally)
+LOL-v2/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+
+# Temporary files
+*.tmp.png
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
