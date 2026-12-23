@@ -12,6 +12,7 @@ Khop 100% voi so lieu Slide 4 (CuocThi_XLA_1.pdf):
 
 from __future__ import annotations
 
+import argparse
 import glob
 import os
 from typing import Dict, List, Optional, Tuple
@@ -20,6 +21,29 @@ import cv2
 import numpy as np
 from skimage.color import rgb2lab
 from skimage.measure import shannon_entropy
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_DATASET_ROOT = os.path.join(REPO_ROOT, "LOL-v2", "LOL-v2", "Real_captured")
+
+
+def get_dataset_root(data_dir: Optional[str] = None) -> str:
+    """
+    Xac dinh duong dan goc cua bo du lieu LOL-v2-real theo thu tu uu tien:
+      1. Tham so truyen vao (data_dir / --data-dir)
+      2. Bien moi truong LOLV2_DIR
+      3. <repo>/LOL-v2/LOL-v2/Real_captured hoac <repo>/LOL-v2/Real_captured
+    """
+    if data_dir:
+        return os.path.abspath(data_dir)
+    env_dir = os.environ.get("LOLV2_DIR")
+    if env_dir:
+        return os.path.abspath(env_dir)
+    if os.path.isdir(DEFAULT_DATASET_ROOT):
+        return DEFAULT_DATASET_ROOT
+    alt_root = os.path.join(REPO_ROOT, "LOL-v2", "Real_captured")
+    if os.path.isdir(alt_root):
+        return alt_root
+    return DEFAULT_DATASET_ROOT
 
 # So lieu moc chuan tu Slide 4 (CuocThi_XLA_1.pdf) tren 100 anh test LOL-v2-real.
 SLIDE4_BASELINES: Dict[str, Dict[str, Tuple[float, float]]] = {
@@ -266,7 +290,11 @@ def format_summary_line(name: str, summary: Dict[str, Tuple[float, float]], z_ba
 
 
 if __name__ == "__main__":
-    base_dir = r"G:\XLA\LOL-v2\LOL-v2\Real_captured\Test"
+    parser = argparse.ArgumentParser(description="Kiem chung z-score Slide 4 va benchmark bo du lieu LOL-v2-real.")
+    parser.add_argument("--data-dir", type=str, default=None, help="Duong dan toi thu muc Real_captured (mac dinh tu tim trong repo)")
+    args = parser.parse_args()
+
+    base_dir = os.path.join(get_dataset_root(args.data_dir), "Test")
     low_dir = os.path.join(base_dir, "Low")
     norm_dir = os.path.join(base_dir, "Normal")
 

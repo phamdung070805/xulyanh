@@ -11,13 +11,22 @@ Ho tro day du cac che do Ablation:
 
 from __future__ import annotations
 
+import argparse
 from dataclasses import asdict, dataclass
+import json
+import os
+import sys
+import time
 from typing import Any, Dict, Literal, Optional, Tuple
 import warnings
 
 import cv2
 import numpy as np
 from skimage.color import lab2rgb, rgb2lab
+
+_CODE_DIR = os.path.dirname(os.path.abspath(__file__))
+if _CODE_DIR not in sys.path:
+    sys.path.insert(0, _CODE_DIR)
 
 from detail_gain import enhance_high_bands, guided_detail_boost
 from dwt_svd import (
@@ -332,3 +341,81 @@ def enhance_image(
         )
 
     return _reconstruct_rgb(lum_enh, lum_orig, ctx, cfg.color_boost, cfg.sat_cap)
+
+
+def load_config(config_path: Optional[str] = None) -> EnhanceConfig:
+    """Doc cau hinh tu file JSON (mac dinh dung code/best_config.json neu ton tai)."""
+    path = config_path or os.path.join(_CODE_DIR, "best_config.json")
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as f:
+            return EnhanceConfig(**json.load(f))
+    return EnhanceConfig()
+
+
+def _main_cli() -> None:
+    from evaluate_metrics import compute_image_metrics, list_image_paths, load_rgb
+
+    parser = argparse.ArgumentParser(
+        description="Tang cuong anh thieu sang bang 2-Level DWT-SVD + 2D-LDR + Guided Detail Gain."
+    )
+    parser.add_argument("input", help="Duong dan 1 anh dau vao hoac 1 thu muc chua anh")
+    parser.add_argument("-o", "--output", default=None, help="Duong dan anh hoac thu muc dau ra")
+    parser.add_argument("--config", default=None, help="File cau hinh JSON (mac dinh code/best_config.json)")
+    parser.add_argument(
+        "--ablation",
+        choices=["full", "hybrid_no_detail", "dwt_svd_only", "ldr_only"],
+        default="full",
+        help="Che do pipeline / ablation (mac dinh: full)",
+    )
+    parser.add_argument("--metrics", action="store_true", help="In chi so MLI, CI, E, AG truoc va sau khi tang cuong")
+    args = parser.parse_args()
+
+    cfg = load_config(args.config)
+    in_path = os.path.abspath(args.input)
+
+    if os.path.isdir(in_path):
+        paths = list_image_paths(in_path)
+        if not paths:
+            raise ValueError(f"Khong tim thay anh trong thu muc: {in_path}")
+        out_dir = os.path.abspath(args.output or os.path.join(in_path, "enhanced"))
+        os.makedirs(out_dir, exist_ok=True)
+        t0 = time.perf_counter()
+        for p in paths:
+            rgb = load_rgb(p)
+            out = enhance_image(rgb, cfg, ablation=args.ablation)
+            out_file = os.path.join(out_dir, os.path.basename(p))
+            cv2.imwrite(out_file, cv2.cvtColor(out, cv2.COLOR_RGB2BGR))
+            if args.metrics:
+                m_out = compute_image_metrics(out)
+                print(f"{os.path.basename(p)}: MLI={m_out['MLI']:.4f} CI={m_out['CI']:.4f} E={m_out['E']:.4f} AG={m_out['AG']:.4f}")
+        dt = (time.perf_counter() - t0) * 1000.0 / len(paths)
+        print(f"Da xu ly {len(paths)} anh ({dt:.1f} ms/anh) -> {out_dir}")
+        return
+
+    if not os.path.isfile(in_path):
+        raise FileNotFoundError(f"Khong tim thay file dau vao: {in_path}")
+
+    if args.output:
+        out_file = os.path.abspath(args.output)
+        out_parent = os.path.dirname(out_file)
+        if out_parent:
+            os.makedirs(out_parent, exist_ok=True)
+    else:
+        stem, ext = os.path.splitext(in_path)
+        out_file = f"{stem}_enhanced{ext or '.png'}"
+
+    rgb = load_rgb(in_path)
+    t0 = time.perf_counter()
+    out = enhance_image(rgb, cfg, ablation=args.ablation)
+    dt = (time.perf_counter() - t0) * 1000.0
+    cv2.imwrite(out_file, cv2.cvtColor(out, cv2.COLOR_RGB2BGR))
+    print(f"Da xuat anh tang cuong ({dt:.1f} ms): {out_file}")
+    if args.metrics:
+        m_in = compute_image_metrics(rgb)
+        m_out = compute_image_metrics(out)
+        print(f"  Input   : MLI={m_in['MLI']:.4f} | CI={m_in['CI']:.4f} | E={m_in['E']:.4f} | AG={m_in['AG']:.4f}")
+        print(f"  Enhanced: MLI={m_out['MLI']:.4f} | CI={m_out['CI']:.4f} | E={m_out['E']:.4f} | AG={m_out['AG']:.4f}")
+
+
+if __name__ == "__main__":
+    _main_cli()

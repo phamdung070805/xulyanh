@@ -10,11 +10,12 @@ Dong thoi kiem tra tinh tat dinh (deterministic).
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
 import time
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 from scipy.optimize import differential_evolution, minimize
@@ -28,12 +29,13 @@ from evaluate_metrics import (
     compute_noise_penalty,
     estimate_z_bar_fixed_baselines,
     format_summary_line,
+    get_dataset_root,
     list_image_paths,
     load_rgb,
     summarize_metrics,
 )
 
-TRAIN_LOW_DIR = r"G:\XLA\LOL-v2\LOL-v2\Real_captured\Train\Low"
+TRAIN_LOW_DIR = os.path.join(get_dataset_root(), "Train", "Low")
 CONFIG_OUT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "best_config.json")
 
 
@@ -144,9 +146,15 @@ def evaluate_config_on_subset(
     return loss_score, summ, z_bar, summ["sat_high"][0], mean_noise
 
 
-def run_optimization() -> None:
-    print("Dang tai 30 anh dai dien tu LOL-v2-real/Train/Low...")
-    train_imgs = select_diverse_train_subset(TRAIN_LOW_DIR, n_images=30)
+def run_optimization(
+    train_dir: Optional[str] = None,
+    out_config_path: Optional[str] = None,
+) -> None:
+    target_train_dir = train_dir or TRAIN_LOW_DIR
+    target_out_cfg = out_config_path or CONFIG_OUT_PATH
+
+    print(f"Dang tai 30 anh dai dien tu {target_train_dir}...")
+    train_imgs = select_diverse_train_subset(target_train_dir, n_images=30)
 
     chosen_cs, chosen_wv = "LabFloat", "sym4"
     print(f"Toi uu pipeline nang cap 2-level DWT + Guided Anti-Halo ({chosen_cs}, {chosen_wv})")
@@ -204,10 +212,17 @@ def run_optimization() -> None:
     assert np.array_equal(out1, out2), "Loi: Thuat toan khong tat dinh!"
     print("Kiem chung tat dinh (deterministic): PASS (bit-exact)")
 
-    with open(CONFIG_OUT_PATH, "w", encoding="utf-8") as f:
+    with open(target_out_cfg, "w", encoding="utf-8") as f:
         json.dump(best_cfg.to_dict(), f, indent=2, ensure_ascii=False)
-    print(f"Da luu bo tham so toi uu tai: {CONFIG_OUT_PATH}")
+    print(f"Da luu bo tham so toi uu tai: {target_out_cfg}")
 
 
 if __name__ == "__main__":
-    run_optimization()
+    parser = argparse.ArgumentParser(description="Toi uu sieu tham so tren tap con LOL-v2-real/Train/Low.")
+    parser.add_argument("--data-dir", type=str, default=None, help="Duong dan toi thu muc Real_captured (mac dinh tu tim trong repo)")
+    parser.add_argument("--train-dir", type=str, default=None, help="Duong dan truc tiep toi thu muc Train/Low")
+    parser.add_argument("--out-config", type=str, default=CONFIG_OUT_PATH, help="Duong dan luu file JSON cau hinh toi uu")
+    args = parser.parse_args()
+
+    resolved_train_dir = args.train_dir or os.path.join(get_dataset_root(args.data_dir), "Train", "Low")
+    run_optimization(train_dir=resolved_train_dir, out_config_path=args.out_config)

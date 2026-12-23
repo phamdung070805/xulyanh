@@ -63,12 +63,20 @@ Xem thêm báo cáo chi tiết tại [results/RESULTS_REPORT.md](results/RESULTS
 ```bash
 pip install -r requirements.txt
 
-# 1. Kiểm chứng công thức đo trên Test/Low và Test/Normal
-python code/evaluate_metrics.py
+# 1. Tăng cường nhanh 1 ảnh lẻ hoặc 1 thư mục ảnh (kèm in chỉ số nếu cần)
+python code/enhance.py path/to/low_light.png -o enhanced.png --metrics
+python code/enhance.py path/to/low_folder/ -o enhanced_folder/
 
-# 2. (Tuỳ chọn) Tối ưu lại siêu tham số trên tập con Train/Low
+# 2. Kiểm chứng công thức đo trên Test/Low và Test/Normal
+python code/evaluate_metrics.py
+# (Hoặc chỉ định đường dẫn bộ LOL-v2-real nếu để ngoài thư mục repo:)
+python code/evaluate_metrics.py --data-dir /path/to/LOL-v2/Real_captured
+
+# 3. (Tuỳ chọn) Tối ưu lại siêu tham số trên tập con Train/Low
 python code/optimize_train.py
 
-# 3. Chạy thực nghiệm chính thức trên 100 ảnh Test/Low & xuất kết quả
+# 4. Chạy thực nghiệm chính thức trên 100 ảnh Test/Low & xuất kết quả
 python code/run_experiment.py
 ```
+
+> Lưu ý: Hệ thống tự động dò tìm thư mục dữ liệu theo thứ tự `--data-dir` $\rightarrow$ biến môi trường `LOLV2_DIR` $\rightarrow$ `<repo>/LOL-v2/LOL-v2/Real_captured` $\rightarrow$ `<repo>/LOL-v2/Real_captured`.

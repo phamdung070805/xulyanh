@@ -7,12 +7,13 @@ xuat bang so lieu (CSV/JSON/Markdown) va cac bieu do/anh so sanh truc quan.
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import os
 import sys
 import time
-from typing import Callable, Dict, List, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 import cv2
 import matplotlib
@@ -34,22 +35,25 @@ from evaluate_metrics import (
     compute_z_scores,
     evaluate_against_slide4,
     format_summary_line,
+    get_dataset_root,
     list_image_paths,
     load_rgb,
     summarize_metrics,
 )
 
-TEST_LOW_DIR = r"G:\XLA\LOL-v2\LOL-v2\Real_captured\Test\Low"
-TEST_NORM_DIR = r"G:\XLA\LOL-v2\LOL-v2\Real_captured\Test\Normal"
 CODE_DIR = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_DATA_ROOT = get_dataset_root()
+TEST_LOW_DIR = os.path.join(DEFAULT_DATA_ROOT, "Test", "Low")
+TEST_NORM_DIR = os.path.join(DEFAULT_DATA_ROOT, "Test", "Normal")
 CONFIG_PATH = os.path.join(CODE_DIR, "best_config.json")
 RESULTS_DIR = os.path.join(os.path.dirname(CODE_DIR), "results")
 
 
-def load_best_config() -> EnhanceConfig:
+def load_best_config(config_path: Optional[str] = None) -> EnhanceConfig:
     """Doc bo tham so toi uu tu best_config.json (neu co)."""
-    if os.path.exists(CONFIG_PATH):
-        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+    path = config_path or CONFIG_PATH
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
         return EnhanceConfig(**data)
     return EnhanceConfig()
@@ -235,14 +239,29 @@ def save_zscore_chart(
 
 
 def main() -> None:
-    os.makedirs(RESULTS_DIR, exist_ok=True)
-    cfg = load_best_config()
+    parser = argparse.ArgumentParser(description="Chay thuc nghiem danh gia 100 anh LOL-v2-real Test va Ablation Study.")
+    parser.add_argument("--data-dir", type=str, default=None, help="Duong dan toi thu muc Real_captured (mac dinh tu tim trong repo)")
+    parser.add_argument("--low-dir", type=str, default=None, help="Duong dan truc tiep toi thu muc Test/Low")
+    parser.add_argument("--norm-dir", type=str, default=None, help="Duong dan truc tiep toi thu muc Test/Normal")
+    parser.add_argument("--config", type=str, default=None, help="Duong dan toi file cau hinh JSON (mac dinh code/best_config.json)")
+    parser.add_argument("--results-dir", type=str, default=RESULTS_DIR, help="Thu muc luu ket qua va bieu do")
+    args = parser.parse_args()
+
+    data_root = get_dataset_root(args.data_dir)
+    low_dir = args.low_dir or os.path.join(data_root, "Test", "Low")
+    norm_dir = args.norm_dir or os.path.join(data_root, "Test", "Normal")
+    results_dir = os.path.abspath(args.results_dir)
+
+    os.makedirs(results_dir, exist_ok=True)
+    cfg = load_best_config(args.config)
     print("=== Cau hinh dang su dung ===")
     print(json.dumps(cfg.to_dict(), indent=2, ensure_ascii=False))
 
-    low_paths = list_image_paths(TEST_LOW_DIR)
-    norm_paths = list_image_paths(TEST_NORM_DIR)
-    assert len(low_paths) == 100 and len(norm_paths) == 100, "Khong du 100 anh Test!"
+    low_paths = list_image_paths(low_dir)
+    norm_paths = list_image_paths(norm_dir)
+    assert len(low_paths) > 0 and len(low_paths) == len(norm_paths), (
+        f"Du lieu Test khong hop le tai {low_dir} ({len(low_paths)} anh) va {norm_dir} ({len(norm_paths)} anh)"
+    )
 
     low_imgs = [load_rgb(p) for p in low_paths]
     gt_imgs = [load_rgb(p) for p in norm_paths]
@@ -320,7 +339,7 @@ def main() -> None:
         )
 
     # Xuat CSV & JSON
-    csv_path = os.path.join(RESULTS_DIR, "metrics_table.csv")
+    csv_path = os.path.join(results_dir, "metrics_table.csv")
     with open(csv_path, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(["Method", "MLI_mean", "MLI_sd", "CI_mean", "CI_sd", "E_mean", "E_sd", "AG_mean", "AG_sd", "z_bar_vs_Slide4", "z_bar_local", "ms_per_img", "sat_high", "noise_res"])
@@ -339,7 +358,7 @@ def main() -> None:
                 f"{ms:.2f}", f"{summ['sat_high'][0]:.4f}", f"{ns:.4f}",
             ])
 
-    json_path = os.path.join(RESULTS_DIR, "metrics_summary.json")
+    json_path = os.path.join(results_dir, "metrics_summary.json")
     with open(json_path, "w", encoding="utf-8") as f:
         json.dump(
             {
@@ -358,15 +377,15 @@ def main() -> None:
         )
 
     # Xuat cac hinh anh minh hoa
-    save_visual_comparison(low_imgs, gt_imgs, clahe_outs, agcwd_outs, ablation_outs["Proposed (Full)"], os.path.join(RESULTS_DIR, "visual_comparison.png"))
-    save_ablation_visual(low_imgs, gt_imgs, ablation_outs, os.path.join(RESULTS_DIR, "ablation_comparison.png"))
-    save_dark_zoom_visual(low_imgs, gt_imgs, ablation_outs["DWT-SVD + 2D-LDR"], ablation_outs["Proposed (Full)"], os.path.join(RESULTS_DIR, "dark_zoom_denoising.png"))
+    save_visual_comparison(low_imgs, gt_imgs, clahe_outs, agcwd_outs, ablation_outs["Proposed (Full)"], os.path.join(results_dir, "visual_comparison.png"))
+    save_ablation_visual(low_imgs, gt_imgs, ablation_outs, os.path.join(results_dir, "ablation_comparison.png"))
+    save_dark_zoom_visual(low_imgs, gt_imgs, ablation_outs["DWT-SVD + 2D-LDR"], ablation_outs["Proposed (Full)"], os.path.join(results_dir, "dark_zoom_denoising.png"))
     z_s4_ref_map = {"Proposed (Ours)": z_fixed_ref}
     for base_name in SLIDE4_BASELINES:
         z_s4_ref_map[base_name] = slide4_only_z[base_name]["z_bar"]
-    save_zscore_chart(z_vs_slide4, z_s4_ref_map, os.path.join(RESULTS_DIR, "zscore_chart.png"))
+    save_zscore_chart(z_vs_slide4, z_s4_ref_map, os.path.join(results_dir, "zscore_chart.png"))
 
-    print(f"\nDa xuat toan bo ket qua & bieu do vao thu muc: {RESULTS_DIR}")
+    print(f"\nDa xuat toan bo ket qua & bieu do vao thu muc: {results_dir}")
 
 
 if __name__ == "__main__":
