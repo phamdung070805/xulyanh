@@ -62,7 +62,7 @@ def build_config_from_vector(
     color_space: str = "LabFloat",
     wavelet: str = "sym4",
 ) -> EnhanceConfig:
-    """Anh xa vector tham so lien tuc thanh EnhanceConfig (DWT 1 muc sach nhieu + Guided Anti-Halo)."""
+    """Anh xa vector tham so lien tuc thanh EnhanceConfig (DWT 1 muc EdgeGate + var_gate Anti-Halo)."""
     (
         alpha_blend,
         gamma_svd,
@@ -97,14 +97,18 @@ def build_config_from_vector(
         dark_gate_floor=0.22,
         dark_pivot=0.14,
         hi_guard=0.85,
-        edge_soft_cap=200.0,
+        edge_soft_cap=220.0,
         illum_weight=0.85,
+        edge_floor=0.10,
+        edge_pct=68.0,
         g_guided=g_guided,
-        guided_radius=4,
-        guided_eps=0.040,
-        guided_soft_cap=24.0,
-        pre_denoise=0.60,
-        bilateral_sigma_color=9.5,
+        guided_radius=3,
+        guided_eps=0.042,
+        guided_soft_cap=28.0,
+        var_gate_floor=0.22,
+        pre_denoise=0.50,
+        bilateral_d=5,
+        bilateral_sigma_color=8.5,
         color_boost=0.88,
         sat_cap=6.50,
     )

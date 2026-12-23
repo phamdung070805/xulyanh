@@ -40,9 +40,11 @@ def enhance_high_bands(
     dark_gate_floor: float = 0.25,
     dark_pivot: float = 0.14,
     hi_guard: float = 0.88,
-    edge_soft_cap: float = 90.0,
-    illum_weight: float = 0.65,
+    edge_soft_cap: float = 220.0,
+    illum_weight: float = 0.85,
     illum_cap: float = 7.5,
+    edge_floor: float = 0.10,
+    edge_pct: float = 68.0,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Loc nhieu nguong mem va khuech dai chi tiet co kiem soat tren (LH, HL, HH).
@@ -81,8 +83,8 @@ def enhance_high_bands(
     # Mat na cau truc bien (edge-aware mask): chi khuech dai manh o vung co nang luong bien thuc su,
     # giu vung nen phang it bi hat nhieu khi tang sang manh
     energy = np.sqrt(lh * lh + hl * hl)
-    edge_ref = max(float(np.percentile(energy, 75)), sigma_n * 2.5, 1e-4)
-    edge_mask = np.clip(energy / edge_ref, 0.20, 1.0)
+    edge_ref = max(float(np.percentile(energy, edge_pct)), sigma_n * 2.5, 1e-4)
+    edge_mask = np.clip(energy / edge_ref, edge_floor, 1.0)
     spatial_gain = 1.0 + (spatial_gain - 1.0) * edge_mask
 
     taus = (
@@ -139,22 +141,32 @@ def guided_filter_gray(
 def guided_detail_boost(
     lum_enh: np.ndarray,
     lum_orig: np.ndarray,
-    g_guided: float = 1.40,
-    radius: int = 4,
-    eps_rel: float = 0.065,
-    dark_gate_floor: float = 0.20,
+    g_guided: float = 4.80,
+    radius: int = 3,
+    eps_rel: float = 0.042,
+    dark_gate_floor: float = 0.22,
     dark_pivot: float = 0.14,
-    hi_guard: float = 0.85,
-    detail_soft_cap: float = 16.0,
+    hi_guard: float = 0.86,
+    detail_soft_cap: float = 28.0,
+    var_floor: float = 0.22,
 ) -> np.ndarray:
     """
     Tang cuong chi tiet chong halo bang phan tach Base-Detail qua Guided Filter:
       base = GuidedFilter(lum_enh)
       detail = lum_enh - base
-    Ket hop nguong nhieu cuc bo, bao ve vung cuc toi / vung bao hoa va chan undershoot am quanh nguon sang.
+    Ket hop cong phuong sai cuc bo (var_gate) de uu tien bien that, nguong nhieu MAD,
+    bao ve vung cuc toi / vung bao hoa va chan undershoot am quanh nguon sang.
     """
     if g_guided <= 0.0:
         return lum_enh
+
+    ksize = (2 * radius + 1, 2 * radius + 1)
+    lum_f = lum_enh.astype(np.float64)
+    mean_i = cv2.boxFilter(lum_f, cv2.CV_64F, ksize)
+    corr_i = cv2.boxFilter(lum_f * lum_f, cv2.CV_64F, ksize)
+    local_std = np.sqrt(np.maximum(corr_i - mean_i * mean_i, 0.0))
+    std_ref = max(float(np.percentile(local_std, 72)), 4.0)
+    var_gate = np.clip(local_std / std_ref, var_floor, 1.0)
 
     eps = (eps_rel * 255.0) ** 2
     base = guided_filter_gray(lum_enh, lum_enh, radius=radius, eps=eps)
@@ -162,7 +174,7 @@ def guided_detail_boost(
 
     # Triet tieu hat nhieu cuc nho o vung nen phang
     sigma_d = float(np.median(np.abs(detail))) / 0.6745
-    detail_clean = soft_threshold(detail, 0.75 * sigma_d)
+    detail_clean = soft_threshold(detail, 0.70 * sigma_d)
 
     orig_norm = np.clip(lum_orig / 255.0, 0.0, 1.0)
     enh_norm = np.clip(lum_enh / 255.0, 0.0, 1.0)
@@ -178,7 +190,7 @@ def guided_detail_boost(
         np.clip((1.0 - enh_norm) / max(1.0 - hi_guard, 1e-4), 0.10, 1.0),
     )
 
-    delta = g_guided * dark_gate * hi_gate * detail_clean
+    delta = g_guided * var_gate * dark_gate * hi_gate * detail_clean
     if detail_soft_cap > 0.0:
         delta = detail_soft_cap * np.tanh(delta / detail_soft_cap)
     # Chan vien den (negative halo undershoot) canh nguon sang manh

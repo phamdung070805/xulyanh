@@ -56,37 +56,41 @@ class EnhanceConfig:
     # Nhanh DWT-SVD tren LL
     gamma_svd: float = 0.30
     svd_power: float = 1.00
-    target_mean: float = 0.545
+    target_mean: float = 0.565
     gamma_mix: float = 0.28
     xi_max: float = 10.0
 
     # Nhanh 2D-LDR tren LL
-    alpha_ldr: float = 0.87
-    lambda_ldr: float = 0.050
+    alpha_ldr: float = 0.94
+    lambda_ldr: float = 0.036
     u_floor: float = 3e-4
     layer_gamma: float = 0.50
     x_min_ldr: float = 0.04
 
     # Hoa tron SVD va 2D-LDR tren LL
-    alpha_blend: float = 0.75
+    alpha_blend: float = 0.77
 
-    # Nhanh Detail Gain tren dai tan cao (DWT 1 muc) + Guided Anti-Halo
-    tau_noise: float = 0.95
-    g_detail: float = 11.00
+    # Nhanh Detail Gain tren dai tan cao (DWT 1 muc) + Guided Anti-Halo (var_gate)
+    tau_noise: float = 0.88
+    g_detail: float = 15.00
     g_detail_l2: float = 0.00
     dark_gate_floor: float = 0.22
     dark_pivot: float = 0.14
     hi_guard: float = 0.85
-    edge_soft_cap: float = 200.0
+    edge_soft_cap: float = 220.0
     illum_weight: float = 0.85
-    g_guided: float = 3.20
-    guided_radius: int = 4
-    guided_eps: float = 0.040
-    guided_soft_cap: float = 24.0
+    edge_floor: float = 0.10
+    edge_pct: float = 68.0
+    g_guided: float = 4.80
+    guided_radius: int = 3
+    guided_eps: float = 0.042
+    guided_soft_cap: float = 28.0
+    var_gate_floor: float = 0.22
 
     # Tien xu ly khu nhieu bao toan bien vung toi & Phuc hoi mau sac sau IDWT
-    pre_denoise: float = 0.60
-    bilateral_sigma_color: float = 9.5
+    pre_denoise: float = 0.50
+    bilateral_d: int = 5
+    bilateral_sigma_color: float = 8.5
     color_boost: float = 0.88
     sat_cap: float = 6.50
 
@@ -232,14 +236,15 @@ def enhance_image(
     # Buoc 1: Tach kenh do sang & khu nhieu bao toan bien vung toi (truoc khi nang sang)
     lum_orig, ctx = _extract_luminance(rgb, cfg.color_space)
     if cfg.pre_denoise > 0.0:
+        d_bilat = max(3, int(cfg.bilateral_d))
         lum_bilat = cv2.bilateralFilter(
             lum_orig.astype(np.float32),
-            d=7,
+            d=d_bilat,
             sigmaColor=float(cfg.bilateral_sigma_color),
-            sigmaSpace=7.0,
+            sigmaSpace=float(d_bilat),
         ).astype(np.float64)
-        # Chi lam min vung toi (lum < 65), giu nguyen hoan toan vung sang ro
-        dark_mask = np.clip((65.0 - lum_orig) / 50.0, 0.0, 1.0) * float(cfg.pre_denoise)
+        # Chi lam min vung toi (lum < 62), giu nguyen hoan toan vung sang ro
+        dark_mask = np.clip((62.0 - lum_orig) / 48.0, 0.0, 1.0) * float(cfg.pre_denoise)
         lum_proc = (1.0 - dark_mask) * lum_orig + dark_mask * lum_bilat
     else:
         lum_proc = lum_orig
@@ -326,6 +331,8 @@ def enhance_image(
                     hi_guard=cfg.hi_guard,
                     edge_soft_cap=cfg.edge_soft_cap,
                     illum_weight=cfg.illum_weight,
+                    edge_floor=cfg.edge_floor,
+                    edge_pct=cfg.edge_pct,
                 )
                 bands_out.append(hb_enh)
 
@@ -352,8 +359,9 @@ def enhance_image(
             eps_rel=cfg.guided_eps,
             dark_gate_floor=cfg.dark_gate_floor,
             dark_pivot=cfg.dark_pivot,
-            hi_guard=cfg.hi_guard,
+            hi_guard=0.86,
             detail_soft_cap=cfg.guided_soft_cap,
+            var_floor=cfg.var_gate_floor,
         )
 
     return _reconstruct_rgb(lum_enh, lum_orig, ctx, cfg.color_boost, cfg.sat_cap)
