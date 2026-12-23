@@ -139,19 +139,19 @@ def guided_filter_gray(
 def guided_detail_boost(
     lum_enh: np.ndarray,
     lum_orig: np.ndarray,
-    g_guided: float = 0.75,
+    g_guided: float = 1.40,
     radius: int = 4,
-    eps_rel: float = 0.035,
-    dark_gate_floor: float = 0.25,
-    dark_pivot: float = 0.10,
-    hi_guard: float = 0.88,
-    detail_soft_cap: float = 35.0,
+    eps_rel: float = 0.065,
+    dark_gate_floor: float = 0.20,
+    dark_pivot: float = 0.14,
+    hi_guard: float = 0.85,
+    detail_soft_cap: float = 16.0,
 ) -> np.ndarray:
     """
     Tang cuong chi tiet chong halo bang phan tach Base-Detail qua Guided Filter:
       base = GuidedFilter(lum_enh)
       detail = lum_enh - base
-    Ket hop nguong nhieu cuc bo va bao ve vung cuc toi / vung bao hoa.
+    Ket hop nguong nhieu cuc bo, bao ve vung cuc toi / vung bao hoa va chan undershoot am quanh nguon sang.
     """
     if g_guided <= 0.0:
         return lum_enh
@@ -162,7 +162,7 @@ def guided_detail_boost(
 
     # Triet tieu hat nhieu cuc nho o vung nen phang
     sigma_d = float(np.median(np.abs(detail))) / 0.6745
-    detail_clean = soft_threshold(detail, 0.55 * sigma_d)
+    detail_clean = soft_threshold(detail, 0.75 * sigma_d)
 
     orig_norm = np.clip(lum_orig / 255.0, 0.0, 1.0)
     enh_norm = np.clip(lum_enh / 255.0, 0.0, 1.0)
@@ -175,10 +175,13 @@ def guided_detail_boost(
     hi_gate = np.where(
         enh_norm <= hi_guard,
         1.0,
-        np.clip((1.0 - enh_norm) / max(1.0 - hi_guard, 1e-4), 0.15, 1.0),
+        np.clip((1.0 - enh_norm) / max(1.0 - hi_guard, 1e-4), 0.10, 1.0),
     )
 
     delta = g_guided * dark_gate * hi_gate * detail_clean
     if detail_soft_cap > 0.0:
         delta = detail_soft_cap * np.tanh(delta / detail_soft_cap)
+    # Chan vien den (negative halo undershoot) canh nguon sang manh
+    neg_limit = np.where(enh_norm > 0.55, -0.35 * detail_soft_cap, -detail_soft_cap)
+    delta = np.maximum(delta, neg_limit)
     return np.clip(lum_enh + delta, 0.0, 255.0)

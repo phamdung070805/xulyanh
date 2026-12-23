@@ -1,4 +1,4 @@
-# Tăng cường chất lượng ảnh thiếu sáng: `2-Level DWT-SVD + 2D-LDR + Guided Detail Gain`
+# Tăng cường chất lượng ảnh thiếu sáng: `Noise-Aware 1-Level DWT-SVD + 2D-LDR + Guided Anti-Halo`
 
 Đồ án / Bài tập lớn học phần **Xử lý ảnh** — Khoa Công nghệ thông tin, Trường Đại học Thủy Lợi (2026).
 
@@ -12,12 +12,12 @@
 
 ## 1. Kiến trúc đề xuất (`LabFloat` trên `CIELAB L*`)
 
-Thuật toán xử lý tất định theo pipeline 5 bước:
-1. **Tách không gian màu (`LabFloat`)**: Chuyển RGB sang `CIELAB` độ chính xác `float64` (`rgb2lab`), trích kênh $L^*$ quy đổi `[0, 255]` và giữ lại $(a^*, b^*)$.
-2. **Phân tách `2-Level 2D-DWT` (`sym4`)**: Thu dải tần thấp `LL2` và 2 tầng dải tần cao `(LH2, HL2, HH2)` và `(LH1, HL1, HH1)`.
-3. **Tăng cường `LL2` (`DWT-SVD → 2D-LDR`)**: Nâng nền sáng thích nghi qua SVD rồi tối ưu phân bố 2D histogram phân lớp bằng `2D-LDR` (Lee et al., 2013), hoà trộn theo trọng số $\alpha_{\text{blend}} = 0.77$.
-4. **`Detail Gain` 2 mức & `Guided Filter` chống halo**: Lọc ngưỡng mềm ước lượng MAD trên `HH2/HH1`, khuếch đại chi tiết theo tỷ lệ chiếu sáng cục bộ có mặt nạ biên (`edge_mask`), cổng vùng tối/sáng và tinh chỉnh lớp chi tiết qua `Guided Filter` (He et al., 2013).
-5. **Tái tạo `IDWT` & Phục hồi sắc độ**: Làm mượt nhẹ $(a^*, b^*)$, nhân bù tỷ lệ theo độ tăng sáng $L_{\text{enh}}/L_{\text{orig}}$ (có nén vùng highlight) và chuyển ngược sang RGB `uint8`.
+Thuật toán xử lý tất định theo pipeline 5 bước chống nhiễu & chống halo:
+1. **Tiền xử lý vùng tối & Tách không gian màu (`LabFloat`)**: Chuyển RGB sang `CIELAB` độ chính xác `float64` (`rgb2lab`), trích kênh $L^*$ quy đổi `[0, 255]`, lọc song phương bảo toàn biên `bilateralFilter (7×7)` chỉ trên vùng tối ($L < 65$) và giữ lại $(a^*, b^*)$.
+2. **Phân tách `1-Level 2D-DWT` (`sym4`)**: Thu dải tần thấp `LL1` và 3 dải tần cao `(LH1, HL1, HH1)`, tránh hiện tượng đốm lưới của tầng wavelet bậc 2 quanh nguồn sáng mạnh.
+3. **Tăng cường `LL1` (`DWT-SVD → 2D-LDR`)**: Nâng nền sáng thích nghi qua SVD (`svd_power = 1.0` triệt hoàn toàn sọc lưới tường phẳng) rồi tối ưu phân bố 2D histogram phân lớp bằng `2D-LDR` (Lee et al., 2013), hoà trộn theo trọng số $\alpha_{\text{blend}} = 0.75$.
+4. **`Detail Gain` & `Guided Filter` chống halo**: Lọc ngưỡng mềm ước lượng MAD trên `HH1` ($\tau = 0.95\,\hat{\sigma}_n$), khuếch đại chi tiết có mặt nạ biên (`edge_mask`), cổng vùng tối/sáng và tinh chỉnh qua `Guided Filter` (He et al., 2013) có kẹp thành phần âm (`neg_limit`) chống quầng tối quanh bóng đèn.
+5. **Tái tạo `IDWT` & Phục hồi sắc độ**: Làm mượt mạnh $(a^*, b^*)$ (`0.20·orig + 0.80·Gaussian σ=1.4`), nhân bù tỷ lệ theo độ tăng sáng $L_{\text{enh}}/L_{\text{orig}}$ (có nén vùng highlight) và chuyển ngược sang RGB `uint8`.
 
 ![Kiến trúc pipeline 5 bước](results/pipeline_architecture.png)
 
@@ -29,12 +29,12 @@ Bộ 4 chỉ số (`MLI`, `CI`, `E`, `AG`) tính trên kênh `CIELAB L*` chuẩn
 
 | Hạng | Phương pháp | MLI | CI | E | AG | $\bar{z}$ (6 TT) | $\bar{z}$ (Slide4-ref) |
 | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **1** | **Proposed (`LabFloat 2L + Guided`)** | **0.4339 ± 0.0401** | **0.2845 ± 0.0265** | **7.8093 ± 0.0875** | **0.1525 ± 0.0531** | **+1.7855** | **+3.2932** |
-| 2 | AWF (Slide 4) | 0.3317 ± 0.0798 | 0.1963 ± 0.0482 | 7.2184 ± 0.4370 | 0.1052 ± 0.0424 | +0.5842 | +1.4477 |
-| 3 | AGCWD (Slide 4) | 0.2259 ± 0.0706 | 0.2085 ± 0.0307 | 6.8703 ± 0.5093 | 0.0793 ± 0.0361 | -0.0112 | +0.4828 |
-| 4 | CLAHE (Slide 4) | 0.1948 ± 0.0748 | 0.1273 ± 0.0452 | 6.4399 ± 0.7977 | 0.0647 ± 0.0340 | -0.7064 | -0.5685 |
-| 5 | SDD (Slide 4) | 0.2425 ± 0.0695 | 0.1192 ± 0.0313 | 6.5764 ± 0.3861 | 0.0240 ± 0.0143 | -0.7436 | -0.5665 |
-| 6 | RRM (Slide 4) | 0.2724 ± 0.0629 | 0.0922 ± 0.0262 | 6.2910 ± 0.3663 | 0.0207 ± 0.0138 | -0.9085 | -0.7954 |
+| **1** | **Proposed (`LabFloat 1L + Anti-Halo`)** | **0.4043 ± 0.0568** | **0.2558 ± 0.0297** | **7.7148 ± 0.1363** | **0.0846 ± 0.0438** | **+1.4466** | **+2.3821** |
+| 2 | AWF (Slide 4) | 0.3317 ± 0.0798 | 0.1963 ± 0.0482 | 7.2184 ± 0.4370 | 0.1052 ± 0.0424 | +0.8425 | +1.4477 |
+| 3 | AGCWD (Slide 4) | 0.2259 ± 0.0706 | 0.2085 ± 0.0307 | 6.8703 ± 0.5093 | 0.0793 ± 0.0361 | +0.1344 | +0.4828 |
+| 4 | CLAHE (Slide 4) | 0.1948 ± 0.0748 | 0.1273 ± 0.0452 | 6.4399 ± 0.7977 | 0.0647 ± 0.0340 | -0.6650 | -0.5685 |
+| 5 | SDD (Slide 4) | 0.2425 ± 0.0695 | 0.1192 ± 0.0313 | 6.5764 ± 0.3861 | 0.0240 ± 0.0143 | -0.7877 | -0.5665 |
+| 6 | RRM (Slide 4) | 0.2724 ± 0.0629 | 0.0922 ± 0.0262 | 6.2910 ± 0.3663 | 0.0207 ± 0.0138 | -0.9708 | -0.7954 |
 
 Xem thêm báo cáo chi tiết tại [results/RESULTS_REPORT.md](results/RESULTS_REPORT.md) và kế hoạch thực hiện tại [Kehoach.md](Kehoach.md).
 

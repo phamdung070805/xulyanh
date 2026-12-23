@@ -50,40 +50,43 @@ class EnhanceConfig:
 
     color_space: ColorSpace = "LabFloat"
     wavelet: str = "sym4"
-    dwt_levels: int = 2
+    dwt_levels: int = 1
     fusion_mode: FusionMode = "cascade"
 
     # Nhanh DWT-SVD tren LL
     gamma_svd: float = 0.30
-    svd_power: float = 0.84
-    target_mean: float = 0.52
+    svd_power: float = 1.00
+    target_mean: float = 0.545
     gamma_mix: float = 0.28
     xi_max: float = 10.0
 
     # Nhanh 2D-LDR tren LL
-    alpha_ldr: float = 1.00
-    lambda_ldr: float = 0.032
+    alpha_ldr: float = 0.87
+    lambda_ldr: float = 0.050
     u_floor: float = 3e-4
     layer_gamma: float = 0.50
     x_min_ldr: float = 0.04
 
     # Hoa tron SVD va 2D-LDR tren LL
-    alpha_blend: float = 0.77
+    alpha_blend: float = 0.75
 
-    # Nhanh Detail Gain tren dai tan cao (level 1 & level 2) + Guided Anti-Halo
-    tau_noise: float = 0.85
-    g_detail: float = 15.50
-    g_detail_l2: float = 7.20
-    dark_gate_floor: float = 0.25
-    dark_pivot: float = 0.12
-    hi_guard: float = 0.88
-    edge_soft_cap: float = 220.0
+    # Nhanh Detail Gain tren dai tan cao (DWT 1 muc) + Guided Anti-Halo
+    tau_noise: float = 0.95
+    g_detail: float = 11.00
+    g_detail_l2: float = 0.00
+    dark_gate_floor: float = 0.22
+    dark_pivot: float = 0.14
+    hi_guard: float = 0.85
+    edge_soft_cap: float = 200.0
     illum_weight: float = 0.85
-    g_guided: float = 3.60
+    g_guided: float = 3.20
     guided_radius: int = 4
-    guided_eps: float = 0.045
+    guided_eps: float = 0.040
+    guided_soft_cap: float = 24.0
 
-    # Phuc hoi mau sac sau IDWT
+    # Tien xu ly khu nhieu bao toan bien vung toi & Phuc hoi mau sac sau IDWT
+    pre_denoise: float = 0.60
+    bilateral_sigma_color: float = 9.5
     color_boost: float = 0.88
     sat_cap: float = 6.50
 
@@ -139,8 +142,8 @@ def _reconstruct_rgb(
         a = lab[:, :, 1]
         b = lab[:, :, 2]
         # Khu nhieu sac do nhe tren a*, b* truoc khi bu ty le theo do sang L*
-        a_sm = 0.35 * a + 0.65 * cv2.GaussianBlur(a, (5, 5), sigmaX=1.0)
-        b_sm = 0.35 * b + 0.65 * cv2.GaussianBlur(b, (5, 5), sigmaX=1.0)
+        a_sm = 0.20 * a + 0.80 * cv2.GaussianBlur(a, (5, 5), sigmaX=1.4)
+        b_sm = 0.20 * b + 0.80 * cv2.GaussianBlur(b, (5, 5), sigmaX=1.4)
         lum_c = np.clip(lum_enh, 0.0, 255.0)
         ratio = (lum_c + 8.0) / (lum_orig + 8.0)
         hi_taper = np.clip((255.0 - lum_c) / 65.0, 0.25, 1.0)
@@ -226,13 +229,25 @@ def enhance_image(
     """
     cfg = config if config is not None else EnhanceConfig()
 
-    # Buoc 1: Tach kenh do sang
+    # Buoc 1: Tach kenh do sang & khu nhieu bao toan bien vung toi (truoc khi nang sang)
     lum_orig, ctx = _extract_luminance(rgb, cfg.color_space)
+    if cfg.pre_denoise > 0.0:
+        lum_bilat = cv2.bilateralFilter(
+            lum_orig.astype(np.float32),
+            d=7,
+            sigmaColor=float(cfg.bilateral_sigma_color),
+            sigmaSpace=7.0,
+        ).astype(np.float64)
+        # Chi lam min vung toi (lum < 65), giu nguyen hoan toan vung sang ro
+        dark_mask = np.clip((65.0 - lum_orig) / 50.0, 0.0, 1.0) * float(cfg.pre_denoise)
+        lum_proc = (1.0 - dark_mask) * lum_orig + dark_mask * lum_bilat
+    else:
+        lum_proc = lum_orig
 
     if ablation == "ldr_only":
         # Chay 2D-LDR doc lap tren kenh do sang khong gian goc
         lum_enh = enhance_2d_ldr(
-            lum_orig,
+            lum_proc,
             value_max=255.0,
             alpha_ldr=cfg.alpha_ldr,
             lambda_ldr=cfg.lambda_ldr,
@@ -245,7 +260,7 @@ def enhance_image(
     # Buoc 2: Phan tach 2D-DWT (1 hoac 2 muc)
     levels = max(1, int(cfg.dwt_levels))
     ll_max = 255.0 * get_ll_scale(cfg.wavelet, level=levels)
-    coeffs = dwt2_wavedec(lum_orig, wavelet=cfg.wavelet, level=levels)
+    coeffs = dwt2_wavedec(lum_proc, wavelet=cfg.wavelet, level=levels)
     ll = coeffs[0]
     bands_list = coeffs[1:]  # [(cHn, cVn, cDn), ..., (cH1, cV1, cD1)]
 
@@ -331,13 +346,14 @@ def enhance_image(
     if ablation == "full" and cfg.g_guided > 0.0:
         lum_enh = guided_detail_boost(
             lum_enh=lum_enh,
-            lum_orig=lum_orig,
+            lum_orig=lum_proc,
             g_guided=cfg.g_guided,
             radius=cfg.guided_radius,
             eps_rel=cfg.guided_eps,
             dark_gate_floor=cfg.dark_gate_floor,
             dark_pivot=cfg.dark_pivot,
             hi_guard=cfg.hi_guard,
+            detail_soft_cap=cfg.guided_soft_cap,
         )
 
     return _reconstruct_rgb(lum_enh, lum_orig, ctx, cfg.color_boost, cfg.sat_cap)

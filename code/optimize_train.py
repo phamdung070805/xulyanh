@@ -62,7 +62,7 @@ def build_config_from_vector(
     color_space: str = "LabFloat",
     wavelet: str = "sym4",
 ) -> EnhanceConfig:
-    """Anh xa vector tham so lien tuc thanh EnhanceConfig (DWT 2 muc + Guided Anti-Halo)."""
+    """Anh xa vector tham so lien tuc thanh EnhanceConfig (DWT 1 muc sach nhieu + Guided Anti-Halo)."""
     (
         alpha_blend,
         gamma_svd,
@@ -78,10 +78,10 @@ def build_config_from_vector(
     return EnhanceConfig(
         color_space=color_space,  # type: ignore[arg-type]
         wavelet=wavelet,
-        dwt_levels=2,
+        dwt_levels=1,
         fusion_mode="cascade",
         gamma_svd=gamma_svd,
-        svd_power=0.84,
+        svd_power=1.00,
         target_mean=target_mean,
         gamma_mix=0.28,
         xi_max=10.0,
@@ -93,17 +93,20 @@ def build_config_from_vector(
         alpha_blend=alpha_blend,
         tau_noise=tau_noise,
         g_detail=g_detail,
-        g_detail_l2=g_detail_l2,
-        dark_gate_floor=0.25,
-        dark_pivot=0.12,
-        hi_guard=0.88,
-        edge_soft_cap=220.0,
+        g_detail_l2=0.0,
+        dark_gate_floor=0.22,
+        dark_pivot=0.14,
+        hi_guard=0.85,
+        edge_soft_cap=200.0,
         illum_weight=0.85,
         g_guided=g_guided,
         guided_radius=4,
-        guided_eps=0.045,
-        color_boost=0.85,
-        sat_cap=2.60,
+        guided_eps=0.040,
+        guided_soft_cap=24.0,
+        pre_denoise=0.60,
+        bilateral_sigma_color=9.5,
+        color_boost=0.88,
+        sat_cap=6.50,
     )
 
 
@@ -130,9 +133,9 @@ def evaluate_config_on_subset(
 
     # Phat bao hoa khi ty le cham tran > 4.0% hoac cham day > 2%
     p_sat = max(0.0, summ["sat_high"][0] - 0.040) + 0.5 * max(0.0, summ["sat_low"][0] - 0.02)
-    # Phat nhieu vung nen toi khi residual vuot nguong sach 0.032
+    # Phat nhieu vung nen toi khi residual vuot nguong sach 0.020
     mean_noise = float(np.mean(noises))
-    p_noise = max(0.0, mean_noise - 0.032)
+    p_noise = max(0.0, mean_noise - 0.020)
 
     # Giu MLI trong dai tu nhien [0.42, 0.485] tranh hack metric bang cach day sang qua muc
     mli = means["MLI"]

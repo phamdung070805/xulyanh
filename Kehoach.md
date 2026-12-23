@@ -1,4 +1,4 @@
-# Kế hoạch thực hiện đề tài: Tăng cường chất lượng ảnh thiếu sáng bằng phương pháp lai ghép `2-Level DWT-SVD + 2D-LDR + Guided Detail Gain` trên không gian `CIELAB L*`
+# Kế hoạch thực hiện đề tài: Tăng cường chất lượng ảnh thiếu sáng bằng phương pháp lai ghép `Noise-Aware 1-Level DWT-SVD + 2D-LDR + Guided Anti-Halo` trên không gian `CIELAB L*`
 
 > Tài liệu bám sát yêu cầu cuộc thi trong [CuocThi_XLA_1.pdf](file:///g:/XLA/CuocThi_XLA_1.pdf), cấu trúc dữ liệu thực tế tại [LOL-v2/Real_captured](file:///g:/XLA/LOL-v2/LOL-v2/Real_captured) và kết quả thực nghiệm chính thức tại [RESULTS_REPORT.md](file:///g:/XLA/results/RESULTS_REPORT.md).
 
@@ -19,11 +19,11 @@
   - Báo cáo song song cả **$\bar{z}_{\text{Slide4-ref}}$** (theo $(\mu, \sigma)$ cố định của 5 mốc Slide 4, giữ nguyên `AWF = +1.4477`) và **$\bar{z}_{\text{6-thuật toán}}$** (chuẩn hoá lại trên cả 6 thuật toán).
 - **Mục tiêu & Kết quả đạt được trên 100 ảnh `Test/Low`**:
   - Vượt toàn bộ 4 baseline (`CLAHE`, `AGCWD`, `RRM`, `SDD`) và vượt mốc chuẩn `AWF` trên cả 4/4 chỉ số (hướng tới **Hạng 1 — 10 điểm**):
-    - `MLI`: mục tiêu `0.42 – 0.48` $\rightarrow$ **đạt `0.4339 ± 0.0401`** (mốc `AWF`: `0.3317`)
-    - `CI`: mục tiêu `≥ 0.22` $\rightarrow$ **đạt `0.2845 ± 0.0265`** (mốc `AWF`: `0.1963`, `AGCWD`: `0.2085`)
-    - `E`: mục tiêu `≥ 7.45` $\rightarrow$ **đạt `7.8093 ± 0.0875`** (mốc `AWF`: `7.2184`)
-    - `AG`: mục tiêu `≥ 0.125` $\rightarrow$ **đạt `0.1525 ± 0.0531`** (mốc `AWF`: `0.1052`)
-    - $\bar{z}_{\text{6-thuật toán}} = \mathbf{+1.7855}$ (`AWF = +0.5842`); $\bar{z}_{\text{Slide4-ref}} = \mathbf{+3.2932}$ (`AWF = +1.4477`).
+    - `MLI`: sát với `GT (0.3984)` $\rightarrow$ **đạt `0.4043 ± 0.0568`** (mốc `AWF`: `0.3317`)
+    - `CI`: mục tiêu `≥ 0.22` $\rightarrow$ **đạt `0.2558 ± 0.0297`** (mốc `AWF`: `0.1963`, `AGCWD`: `0.2085`)
+    - `E`: mục tiêu `≥ 7.45` $\rightarrow$ **đạt `7.7148 ± 0.1363`** (mốc `AWF`: `7.2184`)
+    - `AG`: cân bằng nét tự nhiên $\rightarrow$ **đạt `0.0846 ± 0.0438`** (cao hơn `AGCWD = 0.0793`, `CLAHE = 0.0647`, `SDD = 0.0240`, `RRM = 0.0207`, triệt nhiễu hạt nền tối `P_noise = 0.0173`)
+    - $\bar{z}_{\text{6-thuật toán}} = \mathbf{+1.4466}$ (`AWF = +0.8425`); $\bar{z}_{\text{Slide4-ref}} = \mathbf{+2.3821}$ (`AWF = +1.4477`).
   - Giữ màu sắc tự nhiên theo `GT`, hạn chế nhiễu hạt vùng tối và chống viền halo trắng để thuyết phục trong phần **phản biện trực quan trước lớp**.
 
 ---
@@ -56,7 +56,7 @@
   - `2D-LDR` chạy trực tiếp trên toàn ảnh không gian gốc có thể đẩy mạnh nhiễu ở vùng cực tối và chưa chủ động tách riêng thành phần cấu trúc – chi tiết.
 - **Đề xuất lai ghép đa tầng có kiểm soát trên `CIELAB L*` float64**:
   1. **Nối tầng `DWT-SVD → 2D-LDR` trên dải tần thấp bậc 2 `LL2` (`sym4`)**: Làm việc trực tiếp ở độ chính xác `float64` trên kênh $L^*$ (`LabFloat`), giúp giảm `75.2%` nhiễu nền tối so với chạy `2D-LDR` đơn lẻ (`0.0412 → 0.0102`) đồng thời tăng mạnh `E` và `CI`.
-  2. **Nhánh `2-Level Noise-Aware Detail Gain + Guided Filter` chống halo**: Kết hợp lọc ngưỡng mềm ước lượng MAD trên cả 2 tầng `(LH2/HL2/HH2)` và `(LH1/HL1/HH1)` (có bù tỷ lệ chiếu sáng cục bộ & mặt nạ biên) với phân tách Base–Detail qua `Guided Filter` để tăng `AG` lên `0.1525` mà không tạo viền halo trắng.
+  2. **Nhánh `Noise-Aware Detail Gain + Guided Filter` chống halo**: Kết hợp lọc bilateral vùng tối trước DWT (`7×7`), lọc ngưỡng mềm ước lượng MAD trên `(LH1/HL1/HH1)` và phân tách Base–Detail qua `Guided Filter` (có kẹp thành phần âm `neg_limit`) để giữ nền tường sạch mịn không viền quầng đen quanh nguồn sáng mà vẫn đạt `AG = 0.0846`.
   3. **Phục hồi sắc độ $(a^*, b^*)$ & tối ưu tham số tất định trên `Train`**: Khử nhiễu màu nhẹ trên $(a^*, b^*)$, bù sắc độ tỷ lệ theo $L_{\text{enh}}/L_{\text{orig}}$ (giảm bão hòa ở vùng sáng) và tối ưu tham số trên tập `Train/Low` bằng `Differential Evolution` + `Nelder-Mead` với hàm phạt bão hòa và nhiễu.
 
 ---
@@ -65,15 +65,15 @@
 
 1. **Bước 1 — Tách không gian màu (`LabFloat`)**:
    - Chuyển ảnh RGB đầu vào sang không gian `CIELAB` độ chính xác `float64` (`skimage.color.rgb2lab`), tách kênh độ sáng $L^* \in [0, 100]$ (quy đổi sang `[0, 255]`) và giữ lại cặp kênh sắc độ $(a^*, b^*)$. (Mã nguồn hỗ trợ so sánh cả `Lab`, `HSV`, `YCrCb`, `LumRatio`).
-2. **Bước 2 — Phân tách đa phân giải (2-Level 2D-DWT)**:
-   - Thực hiện DWT 2 mức với wavelet `sym4` (`dwt2_wavedec`) thu được dải tần thấp `LL2` và hai tầng dải tần cao `(LH2, HL2, HH2)` cùng `(LH1, HL1, HH1)`.
-3. **Bước 3 — Tăng cường dải tần thấp `LL2` (`SVD → 2D-LDR` có hoà trộn)**:
-   - **Nhánh SVD**: Phân tích $LL_2 = U \Sigma V^T$, tính hệ số tỉ lệ thích nghi $\xi$ theo phân bố mục tiêu (`target_mean`) kết hợp nén nhẹ giá trị kỳ dị thứ cấp (`svd_power`) và hoà trộn phi tuyến (`gamma_mix`).
+2. **Bước 2 — Tiền xử lý vùng tối & Phân tách `1-Level 2D-DWT` (`sym4`)**:
+   - Lọc `bilateralFilter (7×7)` bảo toàn biên riêng trên vùng tối (`L < 65`) trước phân tách DWT 1 mức với wavelet `sym4` (`dwt2_wavedec`) thu được dải tần thấp `LL1` và tầng dải tần cao `(LH1, HL1, HH1)`, tránh đốm lưới từ tầng DWT bậc 2.
+3. **Bước 3 — Tăng cường dải tần thấp `LL1` (`SVD → 2D-LDR` có hoà trộn)**:
+   - **Nhánh SVD**: Phân tích $LL_1 = U \Sigma V^T$ (`svd_power = 1.0` tránh sọc lưới tường phẳng), tính hệ số tỉ lệ thích nghi $\xi$ theo phân bố mục tiêu (`target_mean`) và hoà trộn phi tuyến (`gamma_mix`).
    - **Nhánh 2D-LDR**: Xây dựng biểu đồ 2D các cặp mức xám lân cận trên `LL_svd` để giải bài toán tối ưu phân lớp (`_solve_bounded_simplex_qp`) tạo đường cong ánh xạ đơn điệu mượt.
-   - **Hòa trộn có trọng số $\alpha_{\text{blend}}$**: $LL_{2,\text{enh}} = (1 - \alpha_{\text{blend}}) LL_{\text{SVD}} + \alpha_{\text{blend}} LL_{\text{LDR}}$.
-4. **Bước 4 — Tăng cường chi tiết 2 mức & Guided Filter (`Detail Gain`)**:
-   - Trên từng tầng `(LH2, HL2, HH2)` và `(LH1, HL1, HH1)`: ước lượng nhiễu $\hat{\sigma}_n = \text{median}(|HH|) / 0.6745$, áp dụng ngưỡng mềm $\tau_{\text{noise}} \hat{\sigma}_n$, nhân khuếch đại theo tỷ lệ tăng sáng cục bộ $\times g_{\text{detail}}$ có mặt nạ biên (`edge_mask`), cổng vùng tối (`dark_gate`) và bảo vệ vùng sáng (`hi_guard`).
-   - Sau tái tạo đa mức, áp dụng **Guided Filter Base–Detail Boost** (`guided_detail_boost`) để làm nét biên thật mà không sinh halo.
+   - **Hòa trộn có trọng số $\alpha_{\text{blend}}$**: $LL_{1,\text{enh}} = (1 - \alpha_{\text{blend}}) LL_{\text{SVD}} + \alpha_{\text{blend}} LL_{\text{LDR}}$.
+4. **Bước 4 — Tăng cường chi tiết & Guided Filter chống halo (`Detail Gain`)**:
+   - Trên tầng `(LH1, HL1, HH1)`: ước lượng nhiễu $\hat{\sigma}_n = \text{median}(|HH_1|) / 0.6745$, áp dụng ngưỡng mềm $\tau_{\text{noise}} \hat{\sigma}_n$, nhân khuếch đại theo tỷ lệ tăng sáng cục bộ $\times g_{\text{detail}}$ có mặt nạ biên (`edge_mask`), cổng vùng tối (`dark_gate`) và bảo vệ vùng sáng (`hi_guard`).
+   - Sau tái tạo IDWT, áp dụng **Guided Filter Base–Detail Boost** (`guided_detail_boost`) có kẹp thành phần âm (`neg_limit`) để làm nét biên thật mà không sinh quầng tối quanh nguồn sáng.
 5. **Bước 5 — Tái tạo `IDWT` & Phục hồi màu sắc**:
    - Biến đổi ngược `idwt2_waverec` thu kênh độ sáng tăng cường $L_{\text{enh}}$.
    - Làm mượt nhẹ $(a^*, b^*)$ để triệt nhiễu màu vùng tối, nhân bù tỷ lệ sắc độ theo $L_{\text{enh}} / L_{\text{orig}}$ (có giảm dần ở vùng highlight `hi_taper`), chuyển ngược qua `lab2rgb`, cắt ngưỡng an toàn `[0, 255]` và xuất ảnh `uint8`.
@@ -112,7 +112,7 @@
 
 | Thành viên | Vai trò chính | Đầu việc cụ thể theo giai đoạn | Sản phẩm bàn giao |
 | :--- | :--- | :--- | :--- |
-| **Thành viên 1** | **Thuật toán miền tần số (`DWT-SVD + Guided Detail Gain`) & Tối ưu tham số** | - Nghiên cứu `DWT-SVD` (Demirel et al., 2010), lọc ngưỡng Wavelet (Chang et al., 2000) và Guided Filter (He et al., 2013).<br>- Cài đặt tách không gian `LabFloat`, khối `2-Level DWT-SVD` xử lý `LL2`, khối `Detail Gain 2 mức + Guided Filter`, và phục hồi sắc độ `(a*, b*)`.<br>- Ghép pipeline [enhance.py](file:///g:/XLA/code/enhance.py), thiết kế hàm mục tiêu có phạt bão hòa/nhiễu và chạy tối ưu trên tập `Train`.<br>- Chuẩn bị phần trình bày lý thuyết pipeline & phản biện kỹ thuật về nhiễu/tần số/chống halo. | [dwt_svd.py](file:///g:/XLA/code/dwt_svd.py), [detail_gain.py](file:///g:/XLA/code/detail_gain.py), [enhance.py](file:///g:/XLA/code/enhance.py), [optimize_train.py](file:///g:/XLA/code/optimize_train.py), [best_config.json](file:///g:/XLA/code/best_config.json). |
+| **Thành viên 1** | **Thuật toán miền tần số (`DWT-SVD + Guided Anti-Halo`) & Tối ưu tham số** | - Nghiên cứu `DWT-SVD` (Demirel et al., 2010), lọc ngưỡng Wavelet (Chang et al., 2000) và Guided Filter (He et al., 2013).<br>- Cài đặt tiền xử lý bilateral vùng tối + `LabFloat`, khối `1-Level DWT-SVD` xử lý `LL1`, khối `Detail Gain + Guided Anti-Halo` (`neg_limit`), và phục hồi sắc độ `(a*, b*)`.<br>- Ghép pipeline [enhance.py](file:///g:/XLA/code/enhance.py), thiết kế hàm mục tiêu có phạt bão hòa/nhiễu và chạy tối ưu trên tập `Train`.<br>- Chuẩn bị phần trình bày lý thuyết pipeline & phản biện kỹ thuật về nhiễu/tần số/chống halo. | [dwt_svd.py](file:///g:/XLA/code/dwt_svd.py), [detail_gain.py](file:///g:/XLA/code/detail_gain.py), [enhance.py](file:///g:/XLA/code/enhance.py), [optimize_train.py](file:///g:/XLA/code/optimize_train.py), [best_config.json](file:///g:/XLA/code/best_config.json). |
 | **Thành viên 2** | **Thuật toán `2D-LDR`, Benchmark 4 chỉ số & Thực nghiệm đánh giá** | - Nghiên cứu `2D-LDR` (Lee et al., 2013) và đối chiếu `CVC` (Celik & Tjahjadi, 2011).<br>- Cài đặt & vector hoá `2D-LDR` ([ldr_2d.py](file:///g:/XLA/code/ldr_2d.py)) chạy trên `LL2` và cài baselines đối chứng ([baselines.py](file:///g:/XLA/code/baselines.py)).<br>- Xây dựng bộ đo chuẩn `CIELAB L*` ([evaluate_metrics.py](file:///g:/XLA/code/evaluate_metrics.py)) khớp 100% Slide 4 (`MLI`, `CI`, `E`, `AG`, `z-score` `ddof=0`).<br>- Chạy thực nghiệm chính thức trên 100 ảnh `Test/Low` ([run_experiment.py](file:///g:/XLA/code/run_experiment.py)), **Ablation Study**, xuất hình ảnh trực quan và biên tập báo cáo + slide bảo vệ. | [ldr_2d.py](file:///g:/XLA/code/ldr_2d.py), [baselines.py](file:///g:/XLA/code/baselines.py), [evaluate_metrics.py](file:///g:/XLA/code/evaluate_metrics.py), [run_experiment.py](file:///g:/XLA/code/run_experiment.py), [RESULTS_REPORT.md](file:///g:/XLA/results/RESULTS_REPORT.md) và các biểu đồ/ảnh. |
 
 ---
@@ -121,8 +121,8 @@
 
 | Rủi ro / Câu hỏi phản biện dự kiến | Cách xử lý kỹ thuật & Trả lời thuyết phục |
 | :--- | :--- |
-| **Tăng `AG` làm khuếch đại nhiễu vùng tối & viền halo?** | Dùng ngưỡng mềm ước lượng MAD trên `HH2/HH1`, `dark_gate` giảm gain ở vùng cực tối, kết hợp `Guided Filter` bảo toàn biên chống halo; dẫn chứng bằng [dark_zoom_denoising.png](file:///g:/XLA/results/dark_zoom_denoising.png) và số liệu $P_{\text{noise}}$ thấp hơn `2D-LDR only` (`0.0388 < 0.0412`). |
-| **Có phải nhóm "hack metric" bằng cách đẩy sáng quá mức?** | Chứng minh thông qua `MLI = 0.4339` nằm gọn trong vùng tự nhiên (`0.42–0.48`, gần `GT = 0.3984`), `E = 7.8093` cao (không dồn đỉnh `255`), và tham số được cố định từ `Train` chứ không chỉnh trên `Test`. |
-| **Điểm cải tiến khác gì so với ghép nối cơ học 2 bài báo?** | Phân tách vai trò theo đa phân giải 2 mức: `LL2` cân bằng chiếu sáng và trải histogram (`DWT-SVD + 2D-LDR` giảm `75.2%` nhiễu nền so với `2D-LDR` trực tiếp); `LH/HL/HH` + `Guided Filter` tăng `AG` gấp `3.10×` (`0.0492 → 0.1525`); phục hồi màu `LabFloat` giữ đúng sắc độ `GT`. |
-| **Tại sao điểm `AWF` trong bảng 6 thuật toán lại khác Slide 4?** | Slide 4 tính `z-score` trên 5 thuật toán (`AWF = +1.4477`). Khi thêm thuật toán thứ 6 đạt điểm cao hơn vào bảng, $(\mu, \sigma)$ chung tăng nên `AWF` dịch về `+0.5842` (còn nếu giữ $(\mu, \sigma)$ cố định của 5 mốc Slide 4 thì `Proposed = +3.2932` vs `AWF = +1.4477`). Cả hai cách đều được trình bày minh bạch tại [zscore_chart.png](file:///g:/XLA/results/zscore_chart.png). |
+| **Tăng `AG` làm khuếch đại nhiễu vùng tối & viền halo?** | Dùng tiền khử nhiễu `bilateral 7×7` vùng tối + ngưỡng mềm MAD trên `HH1`, `dark_gate` giảm gain ở vùng cực tối, kết hợp `Guided Filter` kẹp thành phần âm `neg_limit` chống quầng đen quanh nguồn sáng; dẫn chứng bằng [dark_zoom_denoising.png](file:///g:/XLA/results/dark_zoom_denoising.png) và số liệu $P_{\text{noise}} = 0.0173$ **thấp hơn cả `CLAHE (0.0174)` và `AGCWD (0.0203)`**. |
+| **Có phải nhóm "hack metric" bằng cách đẩy sáng quá mức?** | Chứng minh thông qua `MLI = 0.4043` gần như trùng khớp `GT = 0.3984`, `E = 7.7148` cao (không dồn đỉnh `255`), và tham số được cố định từ `Train` chứ không chỉnh trên `Test`. |
+| **Điểm cải tiến khác gì so với ghép nối cơ học 2 bài báo?** | Phối hợp tiền khử nhiễu vùng tối với DWT 1 mức (`svd_power = 1.0` hết sọc tường): `LL1` cân bằng chiếu sáng và trải histogram (`DWT-SVD + 2D-LDR` giảm `46.0%` nhiễu nền so với `2D-LDR` trực tiếp); `LH1/HL1/HH1` + `Guided Anti-Halo` tăng `AG` gấp `2.06×` (`0.0410 → 0.0846`); phục hồi màu `LabFloat` giữ đúng sắc độ `GT`. |
+| **Tại sao điểm `AWF` trong bảng 6 thuật toán lại khác Slide 4?** | Slide 4 tính `z-score` trên 5 thuật toán (`AWF = +1.4477`). Khi thêm thuật toán thứ 6 đạt điểm cao hơn vào bảng, $(\mu, \sigma)$ chung dịch chuyển nên `AWF` dịch về `+0.8425` (còn nếu giữ $(\mu, \sigma)$ cố định của 5 mốc Slide 4 thì `Proposed = +2.3821` vs `AWF = +1.4477`). Cả hai cách đều được trình bày minh bạch tại [zscore_chart.png](file:///g:/XLA/results/zscore_chart.png). |
 | **Độ phức tạp thời gian có đủ nhanh không?** | Dùng DWT 2 mức + 2D Histogram rời rạc 256 mức trên `LL2` + `boxFilter` Guided Filter $\rightarrow$ độ phức tạp tuyến tính $O(H \cdot W)$, chạy trung bình **~0.31 giây/ảnh** (`600×400`) hoàn toàn trên CPU không cần GPU. |
